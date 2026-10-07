@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+secrets.h
+arduino_secrets.h
+credentials.json
+*.pem
+*.key
+# Builds and caches
+build/
+.pio/
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.hex
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# Raw video
+*.mp4
+*.mov
