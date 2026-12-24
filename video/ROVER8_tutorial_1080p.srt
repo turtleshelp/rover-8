@@ -1,0 +1,363 @@
+1
+00:00:01,067 --> 00:00:05,367
+This is ROVER-8, an eight-wheel robot you can drive from your phone.
+
+2
+00:00:05,317 --> 00:00:12,079
+We designed it in SolidWorks, 3D printed every structural part, and wired it from parts you can buy anywhere.
+
+3
+00:00:12,079 --> 00:00:16,092
+In this video we'll go through every step, so you can build one yourself.
+
+4
+00:00:17,833 --> 00:00:21,483
+The robot is built from three modules that each come off on their own.
+
+5
+00:00:21,433 --> 00:00:25,820
+At the bottom is the tub, which holds the two motors and the battery drawer.
+
+6
+00:00:25,820 --> 00:00:29,520
+On the sides are the gear covers with the gear trains for the eight wheels.
+
+7
+00:00:29,520 --> 00:00:36,745
+On top sits the electronics plate, which carries the Arduino, the motor driver, the servo and the ultrasonic sensor.
+
+8
+00:00:37,333 --> 00:00:39,383
+Almost nothing is screwed together.
+
+9
+00:00:39,333 --> 00:00:42,495
+The plate sits on four pins with small snap caps.
+
+10
+00:00:42,495 --> 00:00:46,120
+The gear covers are held by wedge keys pushed in from inside the tub.
+
+11
+00:00:46,120 --> 00:00:48,833
+The only screws are the two that hold each motor.
+
+12
+00:00:49,433 --> 00:00:57,670
+Every part, including models of the electronics, was drawn by us in SolidWorks, so every hole and every fit could be checked before printing.
+
+13
+00:00:59,403 --> 00:01:04,940
+All parts were printed on a Prusa MK4 with a 0.4 millimetre nozzle.
+
+14
+00:01:04,890 --> 00:01:08,915
+The rigid parts are PLA with twenty-five percent gyroid infill.
+
+15
+00:01:08,915 --> 00:01:14,715
+The tub is the biggest job, at about eight and a half hours, with supports for the holes in the side walls.
+
+16
+00:01:16,203 --> 00:01:21,578
+The gears are printed with finer 0.12 millimetre layers, so the teeth mesh smoothly.
+
+17
+00:01:21,528 --> 00:01:23,840
+The wheels are flexible TPU for grip.
+
+18
+00:01:23,840 --> 00:01:29,540
+The left and right wheels are mirror images, so the tread arrows point forward on both sides.
+
+19
+00:01:32,140 --> 00:01:36,665
+First the two motors go into the tub, each with two M3 screws and nuts.
+
+20
+00:01:36,615 --> 00:01:38,002
+Next come the gears.
+
+21
+00:01:38,002 --> 00:01:44,077
+Then the gear covers: their posts go through the wall, and a wedge key pushed down from inside locks each one tight.
+
+22
+00:01:44,077 --> 00:01:45,915
+Then the eight wheels snap on.
+
+23
+00:01:46,707 --> 00:01:49,369
+The four AA batteries go into the drawer.
+
+24
+00:01:49,319 --> 00:01:52,669
+The drawer slides in from the back and is locked with one cap.
+
+25
+00:01:52,669 --> 00:01:54,957
+The rocker switch clips into the rear wall.
+
+26
+00:01:54,957 --> 00:01:59,507
+The breadboard and the nine-volt block sit on the tub floor, in front of the battery.
+
+27
+00:02:00,273 --> 00:02:04,710
+Now the electronics plate goes on top, held by four pins and caps.
+
+28
+00:02:04,660 --> 00:02:09,635
+The Arduino UNO sits on pegs with caps, and the WiFi shield plugs onto it.
+
+29
+00:02:09,635 --> 00:02:13,210
+The L298N motor driver goes on the rear pegs.
+
+30
+00:02:13,210 --> 00:02:18,298
+At the front, the servo drops into its cut-out, and its horn carries the sensor bracket.
+
+31
+00:02:18,298 --> 00:02:22,298
+The ultrasonic sensor clips onto the bracket with small pin caps.
+
+32
+00:02:22,298 --> 00:02:25,448
+The bracket is what lets the robot look left and right.
+
+33
+00:02:31,770 --> 00:02:36,232
+Before any wires go in, pull the three jumpers off the L298N.
+
+34
+00:02:36,182 --> 00:02:43,345
+The E-N-A and E-N-B jumpers would tie both speed inputs to five volts, so the motors could only ever run at full speed.
+
+35
+00:02:43,345 --> 00:02:45,795
+We want the Arduino to control the speed.
+
+36
+00:02:45,795 --> 00:02:50,470
+The third jumper, five-volt enable, switches on the driver's own regulator.
+
+37
+00:02:50,470 --> 00:02:56,807
+That needs more than six volts, so with a six-volt pack the driver gets its five volts from the Arduino instead.
+
+38
+00:02:57,370 --> 00:03:10,632
+Six wires run from the Arduino to the driver's logic header, in order: D11 to E-N-A, D10 to IN1, D9 to IN2, D8 to IN3, D7 to IN4, and D6 to E-N-B.
+
+39
+00:03:10,582 --> 00:03:13,120
+The IN pins set each side's direction.
+
+40
+00:03:13,120 --> 00:03:19,157
+E-N-A and E-N-B set the speed with a PWM signal, so they need pins that can do PWM.
+
+41
+00:03:19,157 --> 00:03:25,557
+We use D11 and D6, because the servo library takes over the timer behind pins nine and ten.
+
+42
+00:03:25,557 --> 00:03:30,357
+Pins nine and ten only carry direction signals, so they don't need PWM.
+
+43
+00:03:30,357 --> 00:03:34,320
+In the code, one IN pin high and the other low means forward.
+
+44
+00:03:34,320 --> 00:03:39,107
+Swapping them means reverse, and the PWM value on E-N sets the speed.
+
+45
+00:03:39,770 --> 00:03:46,595
+The right motor's red and black leads go into OUT1 and OUT2, and the left motor's into OUT3 and OUT4.
+
+46
+00:03:46,545 --> 00:03:50,945
+The stripped ends go straight into the screw terminals, so tighten them firmly.
+
+47
+00:03:50,945 --> 00:03:57,657
+If one side spins the wrong way, you don't have to rewire it: just flip that side's INVERTED setting in the config file.
+
+48
+00:03:58,270 --> 00:04:00,507
+The robot uses two batteries.
+
+49
+00:04:00,457 --> 00:04:06,820
+The four AA cells only feed the motors: their red lead goes straight to the twelve-volt terminal of the driver.
+
+50
+00:04:06,820 --> 00:04:10,870
+The nine-volt block runs the Arduino, the WiFi and the sensor.
+
+51
+00:04:10,870 --> 00:04:14,745
+Its red lead goes through the rocker switch to the Arduino's V-in pin.
+
+52
+00:04:14,745 --> 00:04:16,432
+Keeping them apart matters.
+
+53
+00:04:16,432 --> 00:04:20,982
+When the motors start, they pull a lot of current and the battery voltage dips.
+
+54
+00:04:20,982 --> 00:04:25,620
+With one shared battery, that dip would reset the Arduino and drop the WiFi.
+
+55
+00:04:25,620 --> 00:04:33,595
+The motor pack doesn't need its own switch: without the Arduino's five volts, the driver's logic is off and the motors stay still.
+
+56
+00:04:34,170 --> 00:04:36,145
+The breadboard spreads power.
+
+57
+00:04:36,095 --> 00:04:40,232
+The Arduino's five-volt pin feeds the plus rail on the right side.
+
+58
+00:04:40,232 --> 00:04:46,195
+From there, one wire powers the driver's logic through its five-volt terminal, and another powers the servo.
+
+59
+00:04:46,770 --> 00:04:48,007
+Now the grounds.
+
+60
+00:04:47,957 --> 00:04:56,245
+The minus leads of both batteries, the Arduino ground next to V-in, and the driver's ground all go to the minus rail on the left side of the breadboard.
+
+61
+00:04:56,245 --> 00:05:00,507
+The two ground wires from the plate come down through the cut-out next to the left motor.
+
+62
+00:05:00,507 --> 00:05:02,557
+This common ground is essential.
+
+63
+00:05:02,557 --> 00:05:10,282
+A signal is only a voltage compared to ground, so the Arduino, the driver and both batteries must share the same zero volts.
+
+64
+00:05:10,282 --> 00:05:13,670
+Without it, the driver can't read the Arduino's signals.
+
+65
+00:05:14,270 --> 00:05:21,532
+The servo's orange signal wire goes to D5, and its brown ground wire to the ground pin on the digital side of the Arduino.
+
+66
+00:05:21,482 --> 00:05:25,495
+Both run under the plate and come up through the cut-out next to the USB port.
+
+67
+00:05:25,495 --> 00:05:28,882
+D5 is a free pin that the motor code doesn't use.
+
+68
+00:05:28,882 --> 00:05:35,232
+The code sends the servo an angle, and detaches it when it's idle, so the servo doesn't jitter or waste current.
+
+69
+00:05:35,870 --> 00:05:38,170
+Last is the ultrasonic sensor.
+
+70
+00:05:38,120 --> 00:05:43,132
+Its pins point down, so the wires are pushed on from below and run under the sensor bracket.
+
+71
+00:05:43,132 --> 00:05:51,645
+VCC goes to the three-point-three-volt pin, TRIG to A1, ECHO to A2, and GND to the second ground pin on the power side.
+
+72
+00:05:51,645 --> 00:05:56,095
+The analog pins work as normal digital pins here, and they were still free.
+
+73
+00:05:56,095 --> 00:06:00,270
+To measure, the Arduino sends a ten-microsecond pulse on TRIG.
+
+74
+00:06:00,270 --> 00:06:05,270
+The sensor answers with a pulse on ECHO that lasts as long as the sound takes to come back.
+
+75
+00:06:05,270 --> 00:06:08,932
+Every fifty-eight microseconds of that pulse is one centimetre.
+
+76
+00:06:09,603 --> 00:06:11,528
+That's all twenty-six wires.
+
+77
+00:06:11,478 --> 00:06:17,340
+Before switching on, check every one against the diagram: polarity first, then the ground rail.
+
+78
+00:06:19,073 --> 00:06:24,373
+The firmware is uploaded from a laptop over USB, with the Arduino IDE.
+
+79
+00:06:24,323 --> 00:06:35,523
+The WiFi shield shares the Arduino's serial port: the jumper caps on columns zero and one connect the WiFi chip to pins D0 and D1, the same lines the upload uses.
+
+80
+00:06:35,523 --> 00:06:38,223
+So before uploading, pull those two caps off.
+
+81
+00:06:38,223 --> 00:06:41,273
+Upload the sketch, then put both caps back on.
+
+82
+00:06:43,040 --> 00:06:51,015
+When the robot is switched on, it creates its own WiFi network called Rover8, with the password C P P S 2026.
+
+83
+00:06:50,965 --> 00:06:55,565
+Connect your phone and open the robot's web page: that's the Rover-8 app.
+
+84
+00:06:55,565 --> 00:06:57,065
+Hold the arrow to drive.
+
+85
+00:06:57,065 --> 00:07:00,865
+The status panel shows the distance the sensor measures straight ahead.
+
+86
+00:07:00,865 --> 00:07:04,877
+Tap Scan, and the servo sweeps the sensor from side to side.
+
+87
+00:07:04,877 --> 00:07:09,340
+Every echo becomes a dot on the radar, so you can see where the obstacles are.
+
+88
+00:07:09,340 --> 00:07:15,852
+If something gets closer than twenty centimetres in front of the robot, it stops by itself, and the app shows OBSTACLE.
+
+89
+00:07:18,103 --> 00:07:24,903
+And that's ROVER-8: designed, printed, assembled, wired and programmed, step by step.
+
+90
+00:07:24,853 --> 00:07:26,465
+Now it's your turn to build one.
+
+91
+00:07:26,465 --> 00:07:27,728
+Thanks for watching.

@@ -1,0 +1,662 @@
+<!doctype html>
+<!--
+  Rover-8 — smartphone web app for the 8-wheel robot. Join WiFi "Rover8", open http://192.168.4.1.
+  Served by the robot (http://192.168.4.1). Default: the UNO serves this page itself through the ESP's
+  factory AT firmware and takes commands as HTTP polls (GET /c?<lines>, TCP). ?link=ws = WebSocket
+  (port 81) to the flashed ESP bridge instead; the app also falls back to it automatically.
+  Open the file directly (file://) or add ?demo to the URL for a simulated robot.
+  Optional: ?host=<ip> to connect to a robot while serving this file from elsewhere.
+
+  After editing: run tools/embed_webapp.ps1 (or .py) and re-flash the ESP.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#11151c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Rover-8 Remote</title>
+<style>
+  :root {
+    --bg: #11151c; --panel: #1b212b; --panel2: #232b37; --line: #2f3947;
+    --text: #e8edf3; --muted: #8e9aab; --accent: #3d8bfd;
+    --ok: #2fbf71; --warn: #f0a531; --bad: #e5484d; --info: #7c6cf2;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
+    user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 0; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 auto 0 0; letter-spacing: .2px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+  .pill.ok .dot { background: var(--ok); } .pill.warn .dot { background: var(--warn); }
+  .pill.demo .dot { background: var(--info); }
+  .iconbtn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 5px 9px; font-size: 13px; }
+
+  /* ---------- layout ---------- */
+  .grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 760px) and (orientation: landscape), (min-width: 900px) {
+    .grid { grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr); align-items: start; }
+    .span2 { grid-column: 1 / -1; }
+  }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    margin: 0 0 10px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+
+  /* ---------- E-STOP ---------- */
+  .estop { border: 0; background: var(--bad); color: #fff; font-weight: 800; letter-spacing: 1px;
+    box-shadow: 0 3px 0 #9b2226; touch-action: manipulation; }
+  .estop:active { transform: translateY(3px); box-shadow: 0 1px 0 #9b2226; }
+  .estop.latched { background: repeating-linear-gradient(45deg, #e5484d 0 10px, #b8323a 10px 20px); }
+  .dpad .estop { border-radius: 50%; font-size: 15px; border: 0; background: var(--bad); } /* STOP in the D-pad centre */
+  .dpad .estop.latched { background: repeating-linear-gradient(45deg, #e5484d 0 10px, #b8323a 10px 20px); }
+  .estop.bar { width: 100%; min-height: 44px; border-radius: var(--radius); font-size: 17px; margin-top: 10px; }
+  #release { display: none; width: 100%; margin-top: 8px; padding: 12px; border-radius: 12px;
+    border: 1px solid var(--warn); background: transparent; color: var(--warn); font-weight: 700; }
+  #release.show { display: block; }
+
+  /* ---------- telemetry ---------- */
+  .tele { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 480px) { .tele { grid-template-columns: repeat(2, 1fr); } }
+  .t { background: var(--panel2); border-radius: 10px; padding: 8px; min-width: 0; }
+  .t .k { font-size: 11px; color: var(--muted); }
+  .t .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .t .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; position: relative; overflow: hidden; }
+  .bar > i { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); }
+  .bar.dist > i { left: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; min-height: 26px; }
+  .chip { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 8px; background: var(--panel2); }
+  .chip.bad { background: rgba(229,72,77,.18); color: #ff8b8e; }
+  .chip.warn { background: rgba(240,165,49,.18); color: #ffc46b; }
+  .chip.info { background: rgba(124,108,242,.2); color: #b3a9ff; }
+  .chip.ok { background: rgba(47,191,113,.16); color: #6be3a2; }
+
+  /* ---------- drive ---------- */
+  .tabs { display: flex; gap: 4px; background: var(--panel2); padding: 3px; border-radius: 10px; }
+  .tabs button { border: 0; background: transparent; padding: 5px 10px; border-radius: 8px;
+    font-size: 12px; color: var(--muted); text-transform: none; letter-spacing: 0; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 360px; margin: 0 auto;
+    touch-action: none; }
+  .dpad button { aspect-ratio: 1; border: 1px solid var(--line); background: var(--panel2); border-radius: 16px;
+    font-size: 28px; touch-action: none; display: flex; align-items: center; justify-content: center; }
+  .dpad button.diag { font-size: 22px; color: #b9c3d0; }
+  .dpad button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dpad .lbl { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .joywrap { display: flex; justify-content: center; }
+  .joy { width: min(78vw, 300px); aspect-ratio: 1; border-radius: 50%; background:
+    radial-gradient(circle, var(--panel2) 0 58%, #1f2631 58% 100%); border: 1px solid var(--line);
+    position: relative; touch-action: none; }
+  .joy::before, .joy::after { content: ""; position: absolute; background: var(--line); }
+  .joy::before { left: 50%; top: 8%; bottom: 8%; width: 1px; }
+  .joy::after { top: 50%; left: 8%; right: 8%; height: 1px; }
+  .knob { position: absolute; width: 34%; aspect-ratio: 1; left: 33%; top: 33%; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 1; pointer-events: none; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+
+  /* ---------- sliders ---------- */
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row label { min-width: 64px; color: var(--muted); font-size: 13px; }
+  .row output { min-width: 48px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  input[type=range] { flex: 1; height: 36px; accent-color: var(--accent); touch-action: pan-x; }
+  .toggle { border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 8px 12px; font-weight: 600; }
+  .toggle.on { background: var(--info); border-color: var(--info); color: #fff; }
+
+  /* ---------- radar + log ---------- */
+  canvas#radar { width: 100%; aspect-ratio: 2 / 1.1; display: block; margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  #log { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; max-height: 220px; overflow: auto;
+    background: #0c0f14; border-radius: 8px; padding: 8px; margin-top: 8px; white-space: pre-wrap; user-select: text; }
+  #log .rx { color: #9fd3ff; } #log .tx { color: #a7e9b8; } #log .ev { color: #ffc46b; } #log .er { color: #ff8b8e; }
+  #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: #000c; padding: 10px 16px; border-radius: 12px; font-weight: 700; opacity: 0; transition: opacity .2s;
+    pointer-events: none; z-index: 10; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Rover-8</h1>
+  <span class="pill" id="conn"><span class="dot"></span><span id="connText">Not connected</span></span>
+  <span class="pill" id="rolePill" title="Only the driver can steer; viewers can still press STOP">–</span>
+  <button class="iconbtn" id="fsBtn" title="Fullscreen">⛶</button>
+</header>
+
+<div class="grid">
+
+  <!-- Telemetry -->
+  <section class="card span2">
+    <h2>Status <span id="rtt">– ms</span></h2>
+    <div class="tele">
+      <div class="t"><div class="k">Distance</div><div class="v" id="vDist">–<small> cm</small></div>
+        <div class="bar dist"><i id="bDist" style="width:0"></i></div></div>
+      <div class="t"><div class="k">Left motor</div><div class="v" id="vL">0<small> %</small></div>
+        <div class="bar"><i id="bL"></i></div></div>
+      <div class="t"><div class="k">Right motor</div><div class="v" id="vR">0<small> %</small></div>
+        <div class="bar"><i id="bR"></i></div></div>
+      <div class="t"><div class="k">Battery</div><div class="v" id="vBat">–<small> V</small></div>
+        <div class="k" id="vDir" style="margin-top:6px">cmd: –</div></div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <!-- Drive control -->
+  <section class="card">
+    <h2>Drive
+      <span class="tabs"><button id="tabPad" class="on">D-Pad</button><button id="tabJoy">Joystick</button></span>
+    </h2>
+    <div id="padView">
+      <div class="dpad" id="dpad">
+        <button data-dir="FL" class="diag">↖</button>
+        <button data-dir="F">▲</button>
+        <button data-dir="FR" class="diag">↗</button>
+        <button data-dir="L">⟲<span class="lbl"></span></button>
+        <button class="estop" aria-label="Emergency stop">STOP</button>
+        <button data-dir="R">⟳</button>
+        <button data-dir="BL" class="diag">↙</button>
+        <button data-dir="B">▼</button>
+        <button data-dir="BR" class="diag">↘</button>
+      </div>
+      <div class="hint">Hold to drive · ↖↗ gentle curve · ⟲⟳ turn on the spot · release = stop · STOP = emergency stop</div>
+    </div>
+    <div id="joyView" hidden>
+      <div class="joywrap"><div class="joy" id="joy"><div class="knob" id="knob"></div></div></div>
+      <button class="estop bar" aria-label="Emergency stop">STOP</button>
+      <div class="hint">Drag to drive · release = stop · speed slider = max speed</div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label for="speed">Speed</label>
+      <input type="range" id="speed" min="40" max="100" step="5" value="60">
+      <output id="speedOut">50 %</output>
+    </div>
+    <!-- release needs two taps, see script -->
+    <button id="release">Release emergency stop</button>
+  </section>
+
+  <!-- Sensor head (optional upgrade; hidden while the robot reports NO_SENSOR) -->
+  <section class="card" id="sensorCard">
+    <h2>Sensor head <button class="toggle" id="scanBtn">Scan</button></h2>
+    <div class="row">
+      <label for="look">Look</label>
+      <input type="range" id="look" min="10" max="170" step="5" value="90">
+      <output id="lookOut">ahead</output>
+    </div>
+    <canvas id="radar" width="600" height="330"></canvas>
+  </section>
+
+  <!-- Log -->
+  <section class="card span2">
+    <details id="logBox">
+      <summary>Message log</summary>
+      <label style="font-size:12px;color:var(--muted)"><input type="checkbox" id="logSt"> show status / drive lines</label>
+      <div id="log"></div>
+    </details>
+  </section>
+</div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+ * Configuration
+ * ===================================================================== */
+const CFG = {
+  wsPort: 81,
+  sendIntervalMs: 100,    // drive command rate (acts as heartbeat, 10 Hz)
+  pingIntervalMs: 1000,   // round-trip measurement
+  statusTimeoutMs: 1000,  // no ST for this long -> "robot not responding"
+  reconnectMs: 1500,
+  radarRangeCm: 200,
+  stopCm: 20, slowCm: 45  // only for colouring; the robot enforces its own limits
+};
+const FLAG = { ESTOP: 1, LINK_LOST: 2, OBSTACLE: 4, SLOWED: 8, BATT_LOW: 16, SCANNING: 32, WAIT_NEUTRAL: 64, NO_SENSOR: 128 };
+
+const params = new URLSearchParams(location.search);
+const host = params.get('host') || location.hostname;
+const DEMO = params.has('demo') || location.protocol === 'file:' || !host;
+
+/* =====================================================================
+ * State
+ * ===================================================================== */
+const state = {
+  input: { mode: 'pad', dir: 'S', x: 0, y: 0 },  // what the user is pressing
+  speed: 60,
+  status: null, statusAt: 0,
+  role: '–', wsOpen: false,
+  radar: new Map(),        // angle -> {cm, t}
+  pings: new Map(), rtt: null, pingSeq: 0
+};
+const $ = (id) => document.getElementById(id);
+
+try { const s = parseInt(localStorage.getItem('speed'), 10); if (s >= 40 && s <= 100) state.speed = s; } catch (e) {}
+$('speed').value = state.speed;
+
+/* =====================================================================
+ * Transport: WebSocket to the ESP8266, or a simulated robot (demo)
+ * ===================================================================== */
+let link = null;
+
+class WsLink {
+  constructor(url, onLine, onState) {
+    this.url = url; this.onLine = onLine; this.onState = onState; this.ws = null; this.connect();
+  }
+  connect() {
+    let ws;
+    try { ws = new WebSocket(this.url); } catch (e) { setTimeout(() => this.connect(), CFG.reconnectMs); return; }
+    this.ws = ws;
+    ws.onopen = () => this.onState(true);
+    ws.onmessage = (ev) => String(ev.data).split('\n').forEach((l) => l && this.onLine(l.trim()));
+    ws.onclose = () => { this.onState(false); setTimeout(() => this.connect(), CFG.reconnectMs); };
+    ws.onerror = () => ws.close();
+  }
+  get open() { return this.ws && this.ws.readyState === 1; }
+  send(line) { if (this.open) { this.ws.send(line + '\n'); return true; } return false; }
+}
+
+/**
+ * HTTP polling to the UNO (ESP with factory AT firmware, LINK_MODE_AT in config.h).
+ * One request at a time: queued lines + the newest drive command, joined by '\n'.
+ * The answer holds new events and the latest ST status line. E-stop goes out at once.
+ */
+class HttpLink {
+  constructor(base, onLine, onState) {
+    this.base = base; this.onLine = onLine; this.onState = onState;
+    this.queue = []; this.drive = null; this.busy = false; this.fails = 0; this.up = false;
+    setInterval(() => this.pump(false), 40);
+  }
+  get open() { return true; }
+  send(line) {
+    if (/^(D:|J:|T:|S:|HB)/.test(line)) this.drive = line; else this.queue.push(line);
+    if (line === 'E') this.pump(true);
+    return true;
+  }
+  pump(urgent) {
+    if (this.busy && !urgent) return;
+    const lines = this.queue.splice(0);
+    if (!urgent && this.drive) { lines.push(this.drive); this.drive = null; }
+    if (!lines.length) return;
+    if (!urgent) this.busy = true;
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 1500);
+    fetch(this.base + '/c?' + encodeURIComponent(lines.join('\n')), { cache: 'no-store', signal: ac.signal })
+      .then((r) => {
+        if (r.status === 404) { this.fallback(); throw new Error('no /c'); }
+        return r.text();
+      })
+      .then((txt) => {
+        this.fails = 0;
+        if (!this.up) { this.up = true; this.onState(true); this.onLine('ROLE:DRIVER'); }
+        txt.split('\n').forEach((l) => l.trim() && this.onLine(l.trim()));
+      })
+      .catch(() => { if (++this.fails >= 3 && this.up) { this.up = false; this.onState(false); } })
+      .finally(() => { clearTimeout(t); if (!urgent) this.busy = false; });
+  }
+  /** Page came from the flashed ESP bridge (no /c endpoint): use its WebSocket. */
+  fallback() {
+    if (this.dead) return;
+    this.dead = true; this.pump = () => {};
+    link = new WsLink(`ws://${host}:${CFG.wsPort}/`, onLine, onState);
+  }
+}
+
+/** Very small simulation of the firmware (same protocol) for demos + screenshots. */
+class DemoRobot {
+  constructor(onLine, onState) {
+    this.onLine = onLine; this.l = 0; this.r = 0; this.tl = 0; this.tr = 0; this.cmd = 'S';
+    this.dist = 120; this.angle = 90; this.scan = false; this.scanDir = 1; this.estop = false;
+    this.batt = 9300; this.last = performance.now(); this.lastRx = 0; this.lost = true; this.obst = false;
+    setTimeout(() => { onState(true); this.emit('HELLO:DEMO,1.0.0;IP:simulated'); this.emit('ROLE:DRIVER'); }, 300);
+    setInterval(() => this.tick(), 20);
+    setInterval(() => this.status(), 200);
+    setInterval(() => this.scanStep(), 120);
+  }
+  get open() { return true; }
+  emit(l) { setTimeout(() => this.onLine(l), 15 + Math.random() * 20); }
+  send(line) {
+    this.lastRx = performance.now();
+    if (this.lost) { this.lost = false; this.emit('EV:LINK_OK'); }
+    const f = Object.fromEntries(line.split(';').map((t) => t.split(':')));
+    const s = f.S !== undefined ? +f.S : 50;
+    const mix = { S: [0, 0], F: [1, 1], B: [-1, -1], L: [-.7, .7], R: [.7, -.7],
+                  FL: [.35, 1], FR: [1, .35], BL: [-.35, -1], BR: [-1, -.35] };
+    if ('E' in f) { this.estop = true; this.l = this.r = this.tl = this.tr = 0; this.emit('EV:ESTOP'); }
+    else if ('R' in f) { this.estop = false; this.emit('EV:ESTOP_RELEASED'); }
+    else if (f.P !== undefined) this.emit('PO:' + f.P);
+    else if (f.SV !== undefined) { this.angle = +f.SV; this.scan = false; }
+    else if (f.SC !== undefined) { this.scan = f.SC === '1'; if (!this.scan) this.angle = 90; this.emit(this.scan ? 'EV:SCAN_ON' : 'EV:SCAN_OFF'); }
+    else if (f.D !== undefined) { const m = mix[f.D] || [0, 0]; this.cmd = f.D; this.tl = m[0] * s; this.tr = m[1] * s; }
+    else if (f.J !== undefined) {
+      const [x, y] = f.J.split(',').map(Number); let l = y / 100 + x / 100 * .7, r = y / 100 - x / 100 * .7;
+      const m = Math.max(Math.abs(l), Math.abs(r), 1); this.cmd = 'J'; this.tl = l / m * s; this.tr = r / m * s;
+    }
+  }
+  tick() {
+    const now = performance.now(), dt = (now - this.last) / 1000; this.last = now;
+    if (!this.lost && now - this.lastRx > 500) { this.lost = true; this.tl = this.tr = this.l = this.r = 0; this.emit('EV:FAILSAFE'); }
+    let tl = this.estop || this.lost ? 0 : this.tl, tr = this.estop || this.lost ? 0 : this.tr;
+    const fwd = (tl + tr) / 2;
+    if ((tl + tr) > 0 && (this.scan || this.angle !== 90)) { if (this.scan) this.emit('EV:SCAN_OFF'); this.scan = false; this.angle = 90; }
+    if (fwd > 0) {
+      const k = this.dist <= 20 ? 0 : this.dist < 45 ? (this.dist - 20) / 25 : 1;
+      tl += fwd * k - fwd; tr += fwd * k - fwd;
+    }
+    const step = (cur, tgt) => { const rate = Math.abs(tgt) > Math.abs(cur) ? 120 : 250, d = tgt - cur, s = rate * dt;
+      return Math.abs(d) <= s ? tgt : cur + Math.sign(d) * s; };
+    this.l = step(this.l, tl); this.r = step(this.r, tr);
+    this.dist -= (this.l + this.r) / 2 * dt * 0.6;
+    if (Math.abs(this.l - this.r) > 20) this.dist += (Math.random() - .5) * 4;
+    this.dist = Math.max(8, Math.min(250, this.dist));
+    const ob = this.dist <= 20; if (ob !== this.obst) { this.obst = ob; this.emit(ob ? 'EV:OBSTACLE' : 'EV:OBSTACLE_CLEAR'); }
+    this.batt -= (Math.abs(this.l) + Math.abs(this.r)) * dt * 0.02;
+  }
+  scanStep() {
+    if (!this.scan) return;
+    this.angle += 15 * this.scanDir; if (this.angle > 150 || this.angle < 30) { this.scanDir *= -1; this.angle += 30 * this.scanDir; }
+    const wall = 60 + 80 * Math.abs(Math.cos((this.angle - 40) * Math.PI / 90));
+    this.emit(`RD:${this.angle},${Math.round(this.angle > 70 && this.angle < 110 ? this.dist : wall)}`);
+  }
+  status() {
+    let f = 0; if (this.estop) f |= 1; if (this.lost) f |= 2; if (this.obst) f |= 4; if (this.scan) f |= 32;
+    if (this.batt < 6900) f |= 16;
+    if (params.has('nosensor')) f |= 128; // demo of a robot without the sensor upgrade
+    const d = this.angle === 90 ? Math.round(this.dist) : 90;
+    this.emit(`ST;L:${Math.round(this.l)};R:${Math.round(this.r)};D:${this.cmd};O:${d};V:${Math.round(this.batt)};A:${this.angle};F:${f}`);
+  }
+}
+
+function send(line) {
+  if (!link || !link.send(line)) return;
+  if (logStatusLines() || !/^(D:|J:|P:|HB)/.test(line)) log('tx', '→ ' + line);
+}
+
+/* =====================================================================
+ * Incoming messages
+ * ===================================================================== */
+function parseFields(line) {
+  const o = {};
+  line.split(';').forEach((t) => { const i = t.indexOf(':'); if (i > 0) o[t.slice(0, i)] = t.slice(i + 1); });
+  return o;
+}
+
+function onLine(line) {
+  if (line.startsWith('ST;')) {
+    const f = parseFields(line);
+    state.status = { L: +f.L, R: +f.R, D: f.D, O: +f.O, V: +f.V, A: +f.A, F: +f.F };
+    state.statusAt = performance.now();
+    // While scanning, RD: messages feed the radar; otherwise use the live reading.
+    if (!(state.status.F & FLAG.SCANNING)) state.radar.set(state.status.A, { cm: state.status.O, t: Date.now() });
+    renderStatus();
+    if (logStatusLines()) log('rx', '← ' + line);
+    return;
+  }
+  if (line.startsWith('RD:')) {
+    const [a, cm] = line.slice(3).split(',').map(Number);
+    state.radar.set(a, { cm, t: Date.now() });
+    if (logStatusLines()) log('rx', '← ' + line);
+    return;
+  }
+  if (line.startsWith('PO:')) {
+    const n = +line.slice(3), t = state.pings.get(n);
+    if (t) { state.rtt = Math.round(performance.now() - t); state.pings.delete(n); $('rtt').textContent = state.rtt + ' ms'; }
+    return;
+  }
+  if (line.startsWith('ROLE:')) { state.role = line.slice(5); renderRole(); log('ev', '← ' + line); return; }
+  if (line.startsWith('EV:')) { onEvent(line.slice(3)); log('ev', '← ' + line); return; }
+  if (line.startsWith('ERR:')) { log('er', '← ' + line); return; }
+  log('rx', '← ' + line);
+}
+
+function onEvent(name) {
+  const msg = { ESTOP: 'EMERGENCY STOP', ESTOP_RELEASED: 'E-stop released', FAILSAFE: 'Failsafe: link lost – motors stopped',
+    OBSTACLE: 'Obstacle ahead!', OBSTACLE_CLEAR: 'Path clear', LINK_OK: 'Robot link OK' }[name];
+  if (msg) toast(msg);
+  if ((name === 'OBSTACLE' || name === 'ESTOP' || name === 'FAILSAFE') && navigator.vibrate) {
+    try { navigator.vibrate(name === 'OBSTACLE' ? 120 : [80, 60, 80]); } catch (e) { /* not allowed before first tap */ }
+  }
+}
+
+/* =====================================================================
+ * Rendering
+ * ===================================================================== */
+function setBar(el, pct) {           // signed -100..100, centred bar
+  const w = Math.min(Math.abs(pct), 100) / 2;
+  el.style.width = w + '%';
+  el.style.left = pct >= 0 ? '50%' : (50 - w) + '%';
+  el.style.background = pct >= 0 ? 'var(--accent)' : 'var(--warn)';
+}
+
+function renderStatus() {
+  const s = state.status; if (!s) return;
+  const ahead = Math.abs(s.A - 90) <= 10;
+  const noSensor = !!(s.F & FLAG.NO_SENSOR);
+  $('sensorCard').hidden = noSensor;
+  if (noSensor) $('vDist').innerHTML = '–<small> no sensor</small>'; else
+  $('vDist').innerHTML = (s.O < 0 ? '&gt;400' : s.O) + '<small> cm' + (ahead ? '' : ' @' + s.A + '°') + '</small>';
+  const dw = noSensor ? 0 : s.O < 0 ? 100 : Math.min(100, s.O / CFG.radarRangeCm * 100);
+  $('bDist').style.width = dw + '%';
+  $('bDist').style.background = s.O >= 0 && s.O <= CFG.stopCm ? 'var(--bad)' : s.O >= 0 && s.O < CFG.slowCm ? 'var(--warn)' : 'var(--ok)';
+  $('vL').innerHTML = s.L + '<small> %</small>'; setBar($('bL'), s.L);
+  $('vR').innerHTML = s.R + '<small> %</small>'; setBar($('bR'), s.R);
+  $('vBat').innerHTML = s.V > 0 ? (s.V / 1000).toFixed(2) + '<small> V</small>' : 'n/a';
+  $('vDir').textContent = 'cmd: ' + ({ S: 'stop', F: 'forward', B: 'reverse', L: 'spin left', R: 'spin right',
+    FL: 'curve left', FR: 'curve right', BL: 'back left', BR: 'back right', J: 'joystick', T: 'tank' }[s.D] || s.D);
+
+  const chips = [];
+  if (s.F & FLAG.ESTOP) chips.push(['bad', 'E-STOP']);
+  if (s.F & FLAG.LINK_LOST) chips.push(['bad', 'FAILSAFE']);
+  if (s.F & FLAG.OBSTACLE) chips.push(['bad', 'OBSTACLE']);
+  if (s.F & FLAG.SLOWED) chips.push(['warn', 'SLOWED']);
+  if (s.F & FLAG.BATT_LOW) chips.push(['warn', 'LOW BATTERY']);
+  if (s.F & FLAG.WAIT_NEUTRAL && !(s.F & (FLAG.ESTOP | FLAG.LINK_LOST))) chips.push(['info', 'RELEASE CONTROLS TO ARM']);
+  if (s.F & FLAG.SCANNING) chips.push(['info', 'SCANNING']);
+  if (!chips.length) chips.push(['ok', 'READY']);
+  $('chips').innerHTML = chips.map(([c, t]) => `<span class="chip ${c}">${t}</span>`).join('');
+
+  const latched = !!(s.F & FLAG.ESTOP);
+  document.querySelectorAll('.estop').forEach((b) => {
+    b.classList.toggle('latched', latched); b.textContent = latched ? 'STOPPED' : 'STOP';
+  });
+  $('release').classList.toggle('show', latched);
+  $('scanBtn').classList.toggle('on', !!(s.F & FLAG.SCANNING));
+  if (!lookDragging) { $('look').value = 180 - s.A; renderLook(s.A); }
+}
+
+function renderConn() {
+  const el = $('conn'), t = $('connText'); el.className = 'pill';
+  const fresh = performance.now() - state.statusAt < CFG.statusTimeoutMs;
+  if (DEMO) { el.classList.add('demo'); t.textContent = 'Demo (simulated)'; }
+  else if (!state.wsOpen) { t.textContent = 'Not connected'; }
+  else if (!fresh) { el.classList.add('warn'); t.textContent = 'WiFi OK · robot silent'; }
+  else { el.classList.add('ok'); t.textContent = 'Connected'; }
+}
+
+function renderRole() {
+  const p = $('rolePill');
+  p.textContent = state.role === 'DRIVER' ? 'Driver' : state.role === 'VIEWER' ? 'Viewer (STOP only)' : '–';
+}
+
+function renderLook(a) { $('lookOut').textContent = Math.abs(a - 90) <= 5 ? 'ahead' : (a > 90 ? '◀ ' : '') + a + '°' + (a < 90 ? ' ▶' : ''); }
+
+/* Radar: 0° = right, 90° = ahead, 180° = left (servo convention). */
+function drawRadar() {
+  const c = $('radar'), g = c.getContext('2d'), W = c.width, H = c.height, cx = W / 2, cy = H - 14, R = Math.min(cx - 10, cy - 10);
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#2f3947'; g.fillStyle = '#8e9aab'; g.font = '20px system-ui'; g.lineWidth = 1.5;
+  for (let i = 1; i <= 4; i++) {
+    g.beginPath(); g.arc(cx, cy, R * i / 4, Math.PI, 2 * Math.PI); g.stroke();
+    g.fillText(Math.round(CFG.radarRangeCm * i / 4) + '', cx + 4, cy - R * i / 4 + 18);
+  }
+  for (let a = 0; a <= 180; a += 30) { const r = a * Math.PI / 180; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + R * Math.cos(r), cy - R * Math.sin(r)); g.stroke(); }
+  // stop / slow zones
+  g.fillStyle = 'rgba(229,72,77,.15)'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R * CFG.stopCm / CFG.radarRangeCm, Math.PI * 1.44, Math.PI * 1.56); g.fill();
+  const now = Date.now();
+  const pts = [...state.radar.entries()].filter(([, v]) => now - v.t < 4000).sort((a, b) => a[0] - b[0]);
+  g.lineWidth = 3;
+  for (const [a, v] of pts) {
+    const age = (now - v.t) / 4000, cm = v.cm < 0 ? CFG.radarRangeCm : Math.min(v.cm, CFG.radarRangeCm), r = a * Math.PI / 180;
+    const x = cx + R * cm / CFG.radarRangeCm * Math.cos(r), y = cy - R * cm / CFG.radarRangeCm * Math.sin(r);
+    g.strokeStyle = `rgba(61,139,253,${0.5 * (1 - age)})`; g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke();
+    if (v.cm >= 0 && v.cm <= CFG.radarRangeCm) {
+      g.fillStyle = v.cm <= CFG.stopCm ? `rgba(229,72,77,${1 - age})` : `rgba(47,191,113,${1 - age})`;
+      g.beginPath(); g.arc(x, y, 9, 0, 2 * Math.PI); g.fill();
+    }
+  }
+  // robot
+  g.fillStyle = '#e8edf3'; g.fillRect(cx - 14, cy - 6, 28, 18);
+  if (state.status) { const r = state.status.A * Math.PI / 180; g.strokeStyle = '#f0a531'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 30 * Math.cos(r), cy - 30 * Math.sin(r)); g.stroke(); }
+  requestAnimationFrame(drawRadar);
+}
+
+/* =====================================================================
+ * Input: D-pad, joystick, keyboard, sliders, buttons
+ * ===================================================================== */
+let lastSent = '', lastSentAt = 0;
+function driveMessage() {
+  const i = state.input;
+  if (i.mode === 'joy') return `J:${i.x},${i.y};S:${state.speed}`;
+  return `D:${i.dir};S:${state.speed}`;
+}
+/** Send now if the command changed (rate-limited), the periodic loop resends it. */
+function pushDrive() {
+  const m = driveMessage(), now = performance.now();
+  if (m !== lastSent && now - lastSentAt > 30) { send(m); lastSent = m; lastSentAt = now; }
+}
+
+// D-pad: press-and-hold (dead-man principle), one finger at a time.
+let padPointer = null;
+document.querySelectorAll('#dpad button[data-dir]').forEach((b) => {
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); b.setPointerCapture(e.pointerId); padPointer = e.pointerId;
+    document.querySelectorAll('#dpad button[data-dir]').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on'); state.input = { mode: 'pad', dir: b.dataset.dir, x: 0, y: 0 }; pushDrive();
+  });
+  const up = (e) => { if (e.pointerId !== padPointer) return; padPointer = null; b.classList.remove('on');
+    state.input = { mode: 'pad', dir: 'S', x: 0, y: 0 }; pushDrive(); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+
+// Joystick
+const joy = $('joy'), knob = $('knob'); let joyPointer = null;
+function joyMove(e) {
+  const r = joy.getBoundingClientRect(), rad = r.width / 2;
+  let dx = (e.clientX - r.left - rad) / rad, dy = (e.clientY - r.top - rad) / rad;
+  const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+  knob.style.transform = `translate(${dx * rad * 0.66}px, ${dy * rad * 0.66}px)`;
+  state.input = { mode: 'joy', dir: 'S', x: Math.round(dx * 100), y: Math.round(-dy * 100) };
+  pushDrive();
+}
+joy.addEventListener('pointerdown', (e) => { e.preventDefault(); joy.setPointerCapture(e.pointerId); joyPointer = e.pointerId; joyMove(e); });
+joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyPointer) joyMove(e); });
+const joyUp = (e) => { if (e.pointerId !== joyPointer) return; joyPointer = null; knob.style.transform = '';
+  state.input = { mode: 'joy', dir: 'S', x: 0, y: 0 }; pushDrive(); };
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => joy.addEventListener(t, joyUp));
+
+// Tabs
+function setTab(joyMode) {
+  $('tabPad').classList.toggle('on', !joyMode); $('tabJoy').classList.toggle('on', joyMode);
+  $('padView').hidden = joyMode; $('joyView').hidden = !joyMode;
+  state.input = { mode: joyMode ? 'joy' : 'pad', dir: 'S', x: 0, y: 0 }; pushDrive();
+}
+$('tabPad').onclick = () => setTab(false); $('tabJoy').onclick = () => setTab(true);
+
+// Keyboard (laptop testing): arrows / WASD, Q/E curves, space = E-STOP
+const keys = new Set();
+const KEYDIR = () => {
+  const u = keys.has('ArrowUp') || keys.has('w'), d = keys.has('ArrowDown') || keys.has('s');
+  const l = keys.has('ArrowLeft') || keys.has('a'), r = keys.has('ArrowRight') || keys.has('d');
+  if (u && l) return 'FL'; if (u && r) return 'FR'; if (d && l) return 'BL'; if (d && r) return 'BR';
+  if (u) return 'F'; if (d) return 'B'; if (l) return 'L'; if (r) return 'R'; return 'S';
+};
+addEventListener('keydown', (e) => {
+  if (e.key === ' ') { e.preventDefault(); eStop(); return; }
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  state.input = { mode: 'pad', dir: KEYDIR(), x: 0, y: 0 }; pushDrive();
+});
+addEventListener('keyup', (e) => { keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  if (state.input.mode === 'pad') { state.input.dir = KEYDIR(); pushDrive(); } });
+
+// Speed
+$('speed').addEventListener('input', () => {
+  state.speed = +$('speed').value; $('speedOut').textContent = state.speed + ' %';
+  try { localStorage.setItem('speed', state.speed); } catch (e) {}
+  pushDrive();
+});
+$('speedOut').textContent = state.speed + ' %';
+
+// Look (slider is mirrored: left side = servo 180° = left)
+let lookDragging = false, lookTimer = 0;
+$('look').addEventListener('pointerdown', () => lookDragging = true);
+addEventListener('pointerup', () => lookDragging = false);
+$('look').addEventListener('input', () => {
+  const a = 180 - +$('look').value; renderLook(a);
+  clearTimeout(lookTimer); lookTimer = setTimeout(() => send('SV:' + a), 60);
+});
+$('scanBtn').onclick = () => send('SC:' + ($('scanBtn').classList.contains('on') ? 0 : 1));
+
+// E-STOP: works for drivers AND viewers; sent 3x for good measure.
+function eStop() { for (let i = 0; i < 3; i++) send('E'); state.input = { mode: state.input.mode, dir: 'S', x: 0, y: 0 }; toast('EMERGENCY STOP'); }
+document.querySelectorAll('.estop').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); eStop(); }));
+// Two taps within 3 s release the E-stop (no blocking confirm() dialog: it would pause the heartbeat).
+let releaseArmed = 0;
+$('release').onclick = () => {
+  if (performance.now() - releaseArmed < 3000) { send('R'); releaseArmed = 0; $('release').textContent = 'Release emergency stop'; return; }
+  releaseArmed = performance.now(); $('release').textContent = 'Tap again to release';
+  setTimeout(() => { if (releaseArmed && performance.now() - releaseArmed >= 3000) $('release').textContent = 'Release emergency stop'; }, 3100);
+};
+
+// Fullscreen (Android); iOS: use "Add to Home Screen"
+$('fsBtn').onclick = () => { const d = document.documentElement;
+  if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); else if (document.exitFullscreen) document.exitFullscreen(); };
+
+// Leaving the page / app switch: stop immediately (robot failsafe also kicks in).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { state.input = { mode: state.input.mode, dir: 'S', x: 0, y: 0 }; send(driveMessage()); }
+});
+
+/* =====================================================================
+ * Log + toast
+ * ===================================================================== */
+const logEl = $('log');
+const logStatusLines = () => $('logBox').open && $('logSt').checked;
+function log(cls, text) {
+  if (!$('logBox').open) return;
+  const d = document.createElement('div'); d.className = cls;
+  d.textContent = new Date().toLocaleTimeString() + ' ' + text; logEl.appendChild(d);
+  while (logEl.childNodes.length > 200) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+let toastTimer = 0;
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800); }
+
+/* =====================================================================
+ * Start
+ * ===================================================================== */
+function onState(open) { state.wsOpen = open; if (!open) { state.role = '–'; renderRole(); } renderConn(); }
+link = DEMO ? new DemoRobot(onLine, onState)
+  : params.get('link') === 'ws' ? new WsLink(`ws://${host}:${CFG.wsPort}/`, onLine, onState)
+  : new HttpLink(`http://${params.get('host') || location.host}`, onLine, onState);
+
+// Periodic drive command = heartbeat. If this stops (page hidden, WiFi lost) the robot stops.
+setInterval(() => { send(driveMessage()); lastSent = driveMessage(); lastSentAt = performance.now(); }, CFG.sendIntervalMs);
+setInterval(() => {
+  const n = ++state.pingSeq % 100000; state.pings.set(n, performance.now()); send('P:' + n);
+  for (const [k, t] of state.pings) if (performance.now() - t > 5000) state.pings.delete(k);
+}, CFG.pingIntervalMs);
+setInterval(renderConn, 250);
+renderRole(); drawRadar();
+</script>
+</body>
+</html>
